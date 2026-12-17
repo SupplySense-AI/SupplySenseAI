@@ -204,7 +204,7 @@ describe('Sales Import, Validation, Preview & Duplicate Detection', () => {
     const csv = [
       'date,sku,quantity,unit_price,order_ref',
       '2026-11-30,EL-2048,10,8500,INV-9500',
-      '2026-11-24,EL-2048,42,8500,INV-9001',
+      '2026-11-24,EL-2048,38,8500,INV-9001',
       '2026-11-30,EL-2048,10,8500,INV-9500',
       'bad-date,EL-2031,-5,12500,INV-9501',
     ].join('\n');

@@ -3,9 +3,11 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { DashboardPage } from './pages/DashboardPage';
+import { DemandForecastingPage } from './pages/DemandForecastingPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProductsPage } from './pages/ProductsPage';
+import { SalesDataPrepPage } from './pages/SalesDataPrepPage';
 import { SalesImportPage } from './pages/SalesImportPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StockMovementsPage } from './pages/StockMovementsPage';
@@ -30,10 +32,14 @@ function WorkspaceShell() {
         return <ProductsPage />;
       case 'movements':
         return <StockMovementsPage />;
+      case 'forecasting':
+        return <DemandForecastingPage onNavigate={setActivePage} />;
       case 'suppliers':
         return <SuppliersPage />;
       case 'sales-import':
-        return <SalesImportPage />;
+        return <SalesImportPage onNavigate={setActivePage} />;
+      case 'data-prep':
+        return <SalesDataPrepPage onNavigate={setActivePage} />;
       case 'settings':
         return <SettingsPage />;
       default:

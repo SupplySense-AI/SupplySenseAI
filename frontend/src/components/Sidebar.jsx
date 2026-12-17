@@ -2,11 +2,13 @@ import React from 'react';
 import {
   ArrowLeftRight,
   Boxes,
+  FileCheck2,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
   Package,
   Settings,
+  TrendingUp,
   Truck,
 } from 'lucide-react';
 import { BrandLockup } from './Logo';
@@ -17,8 +19,10 @@ export const NAV_ITEMS = [
   { id: 'inventory', label: 'Inventory Management', icon: Boxes },
   { id: 'products', label: 'Products', icon: Package },
   { id: 'movements', label: 'Stock Movements', icon: ArrowLeftRight },
+  { id: 'forecasting', label: 'Demand Forecasting', icon: TrendingUp },
   { id: 'suppliers', label: 'Supplier Management', icon: Truck },
   { id: 'sales-import', label: 'Sales Data Import', icon: FileSpreadsheet },
+  { id: 'data-prep', label: 'Data Preparation', icon: FileCheck2 },
   { id: 'settings', label: 'Settings & Access', icon: Settings },
 ];
 

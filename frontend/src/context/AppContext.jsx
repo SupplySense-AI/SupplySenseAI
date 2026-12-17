@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import {
   ROLE_DEFINITIONS,
   adminCreateUser,
+  approvePrepBatchToAi,
   assignUserRole,
   authenticateUser,
   confirmSalesImport,
@@ -9,20 +10,28 @@ import {
   createInitialState,
   createProduct,
   createSupplier,
+  editPrepBatchRow,
   hasPermission,
   linkSupplierProduct,
   logoutSession,
   recordStockDispatchOrAdjustment,
   recordStockReceipt,
+  regenerateForecasts,
   registerUser,
   removeSupplierProductLink,
+  resolvePrepAbnormal,
+  resolvePrepDuplicate,
+  runPrepStandardizeDates,
+  runPrepStandardizeNames,
+  stageRawSalesForPreparation,
   updateProduct,
   updateReservedOrIncoming,
   updateSupplier,
   updateUserProfile,
 } from '../services/supplySenseEngine';
+import { computeAiDataSignature } from '../services/demandForecastEngine';
 
-const STORAGE_KEY = 'supplysense_ai_workspace_state_v2';
+const STORAGE_KEY = 'supplysense_ai_workspace_state_v3';
 
 const AppContext = createContext(null);
 
@@ -34,13 +43,34 @@ function loadPersistedState() {
     if (!parsed || !Array.isArray(parsed.users) || !Array.isArray(parsed.products)) {
       return createInitialState();
     }
-    parsed.users = parsed.users.map((u) =>
-      u.fullName === 'Laiba Tariq' ? { ...u, fullName: 'Ms Laiba' } : u
-    );
+    parsed.users = parsed.users.map((u) => {
+      if (u.fullName === 'Laiba Tariq') return { ...u, fullName: 'Ms Laiba' };
+      if (u.fullName === 'Ayesha Khan') return { ...u, fullName: 'Iqra Shahzad' };
+      return u;
+    });
     if (Array.isArray(parsed.stockMovements)) {
       parsed.stockMovements = parsed.stockMovements.map((m) =>
-        m.performedBy === 'Laiba Tariq' ? { ...m, performedBy: 'Ms Laiba' } : m
+        m.performedBy === 'Laiba Tariq'
+          ? { ...m, performedBy: 'Ms Laiba' }
+          : m.performedBy === 'Ayesha Khan'
+            ? { ...m, performedBy: 'Iqra Shahzad' }
+            : m
       );
+    }
+    if (Array.isArray(parsed.salesBatches)) {
+      parsed.salesBatches = parsed.salesBatches.map((b) =>
+        b.uploadedBy === 'Ayesha Khan' ? { ...b, uploadedBy: 'Iqra Shahzad' } : b
+      );
+    }
+    if (Array.isArray(parsed.prepBatches)) {
+      parsed.prepBatches = parsed.prepBatches.map((b) =>
+        b.uploadedBy === 'Ayesha Khan' ? { ...b, uploadedBy: 'Iqra Shahzad' } : b
+      );
+    }
+    if (!Array.isArray(parsed.prepBatches)) {
+      const fresh = createInitialState();
+      parsed.prepBatches = fresh.prepBatches;
+      parsed.forecastSnapshot = fresh.forecastSnapshot;
     }
     return parsed;
   } catch {
@@ -68,8 +98,17 @@ export function AppProvider({ children }) {
   }, [state]);
 
   const token = currentUser ? state.activeSession?.token : null;
-
   const can = (permission) => hasPermission(currentUser, permission);
+
+  const currentAiDataSignature = useMemo(
+    () => computeAiDataSignature(state.salesRecords),
+    [state.salesRecords]
+  );
+
+  const forecastsOutdated = useMemo(
+    () => Boolean(state.forecastSnapshot && state.forecastSnapshot.dataSignature !== currentAiDataSignature),
+    [state.forecastSnapshot, currentAiDataSignature]
+  );
 
   const actions = {
     login: (email, password) => {
@@ -153,6 +192,41 @@ export function AppProvider({ children }) {
       setState(res.state);
       return res;
     },
+    stageSalesForPrep: (payload) => {
+      const res = stageRawSalesForPreparation(state, token, payload);
+      setState(res.state);
+      return res.prepBatch;
+    },
+    standardizePrepDates: (batchId) => {
+      const next = runPrepStandardizeDates(state, token, batchId);
+      setState(next);
+    },
+    standardizePrepNames: (batchId) => {
+      const next = runPrepStandardizeNames(state, token, batchId);
+      setState(next);
+    },
+    updatePrepRow: (batchId, rowId, patch) => {
+      const next = editPrepBatchRow(state, token, batchId, rowId, patch);
+      setState(next);
+    },
+    handlePrepDuplicate: (batchId, rowId, action) => {
+      const next = resolvePrepDuplicate(state, token, batchId, rowId, action);
+      setState(next);
+    },
+    handlePrepAbnormal: (batchId, rowId, action) => {
+      const next = resolvePrepAbnormal(state, token, batchId, rowId, action);
+      setState(next);
+    },
+    approveBatchForAi: (batchId) => {
+      const res = approvePrepBatchToAi(state, token, batchId);
+      setState(res.state);
+      return res;
+    },
+    refreshForecasts: (horizonDays = 30) => {
+      const res = regenerateForecasts(state, token, horizonDays);
+      setState(res.state);
+      return res.forecastSnapshot;
+    },
   };
 
   return (
@@ -164,6 +238,8 @@ export function AppProvider({ children }) {
         can,
         globalSearch,
         setGlobalSearch,
+        currentAiDataSignature,
+        forecastsOutdated,
         ...actions,
       }}
     >

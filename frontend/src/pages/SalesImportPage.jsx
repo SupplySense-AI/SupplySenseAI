@@ -19,8 +19,8 @@ import {
   validateRequiredColumns,
 } from '../services/salesImportParser';
 
-export function SalesImportPage() {
-  const { state, can, confirmSalesUpload } = useApp();
+export function SalesImportPage({ onNavigate }) {
+  const { state, can, confirmSalesUpload, stageSalesForPrep } = useApp();
   const canImport = can('import_sales');
 
   const [dragOver, setDragOver] = useState(false);
@@ -49,7 +49,7 @@ export function SalesImportPage() {
       state.products
     );
     setColumnError(null);
-    setPreviewState({ fileName, previewRows, summary });
+    setPreviewState({ fileName, previewRows, summary, rawRows: rows, resolvedColumns: colCheck.resolvedColumns });
   };
 
   const handleFile = async (file) => {
@@ -309,6 +309,27 @@ export function SalesImportPage() {
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const cols = previewState.resolvedColumns;
+                  const rawRows = previewState.rawRows.map((r) => ({
+                    saleDate: r[cols.date],
+                    sku: r[cols.sku],
+                    productName: cols.product_name ? r[cols.product_name] : '',
+                    categoryName: r.category || r.Category || '',
+                    quantity: r[cols.quantity],
+                    unitPrice: r[cols.unit_price],
+                    orderRef: cols.order_ref ? r[cols.order_ref] : '',
+                  }));
+                  stageSalesForPrep({ fileName: previewState.fileName, rawRows });
+                  setPreviewState(null);
+                  if (onNavigate) onNavigate('data-prep');
+                }}
+                className="rounded-xl border border-[#009966] bg-[#E6F7F1] px-4 py-2 text-xs font-semibold text-[#007F55] hover:bg-[#D1FAE5] cursor-pointer"
+              >
+                Send to Data Preparation
               </button>
               <button
                 type="button"

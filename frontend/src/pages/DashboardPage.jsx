@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, FileSpreadsheet, PackageCheck } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, FileCheck2, TrendingUp } from 'lucide-react';
 import { StatCard } from '../components/StatCard';
 import { useApp } from '../context/AppContext';
 import { getInventoryRows } from '../services/supplySenseEngine';
@@ -255,14 +255,14 @@ export function DashboardPage({ onNavigate }) {
           <div className="mt-4 space-y-3">
             <button
               type="button"
-              onClick={() => onNavigate('inventory')}
+              onClick={() => onNavigate('forecasting')}
               className="flex w-full items-center gap-3.5 rounded-xl bg-[#E6F7F1]/70 p-3.5 text-left hover:bg-[#E6F7F1] transition-colors cursor-pointer"
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#009966] text-white">
-                <PackageCheck className="h-4 w-4" />
+                <TrendingUp className="h-4 w-4" />
               </div>
               <div className="text-xs font-medium text-[#0D1633]">
-                Live stock tracking synced with separated on-hand, reserved &amp; incoming quantities.
+                AI Demand Forecasting active across {state.products.filter((p) => p.isActive).length} SKUs using {state.salesRecords.filter((r) => r.aiReady !== false).length} approved sales records.
               </div>
             </button>
 
@@ -283,14 +283,14 @@ export function DashboardPage({ onNavigate }) {
 
             <button
               type="button"
-              onClick={() => onNavigate('sales-import')}
+              onClick={() => onNavigate('data-prep')}
               className="flex w-full items-center gap-3.5 rounded-xl bg-[#FAF9F4] p-3.5 text-left hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0D1633] text-white">
-                <FileSpreadsheet className="h-4 w-4" />
+                <FileCheck2 className="h-4 w-4" />
               </div>
               <div className="text-xs font-medium text-[#0D1633]">
-                CSV &amp; Excel sales import pipeline active with required-column &amp; duplicate detection.
+                {(state.prepBatches || []).filter((b) => b.status === 'pending_cleaning').length} staged sales batch(es) ready for validation, cleaning &amp; AI-readiness approval.
               </div>
             </button>
 

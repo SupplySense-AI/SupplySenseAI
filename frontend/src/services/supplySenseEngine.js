@@ -4,6 +4,7 @@
 
 import {
   INITIAL_CATEGORIES,
+  INITIAL_PREP_BATCHES,
   INITIAL_PRODUCTS,
   INITIAL_SALES_BATCHES,
   INITIAL_SALES_RECORDS,
@@ -13,6 +14,15 @@ import {
   INITIAL_SUPPLIERS,
   INITIAL_USERS,
 } from '../data/seedData';
+import {
+  analyzePrepRows,
+  correctPrepRow,
+  resolveAbnormalRow,
+  resolveDuplicateRow,
+  standardizeBatchDates,
+  standardizeBatchNamesAndCategories,
+} from './salesPrepEngine';
+import { computeAiDataSignature, generateProductForecast } from './demandForecastEngine';
 
 export const ROLE_DEFINITIONS = {
   admin: {
@@ -25,39 +35,82 @@ export const ROLE_DEFINITIONS = {
       'manage_inventory',
       'record_movements',
       'import_sales',
+      'prepare_data',
+      'view_forecasts',
       'view_all',
     ],
   },
   inventory_manager: {
     label: 'Inventory Manager',
     badgeClass: 'bg-blue-50 text-blue-700',
-    permissions: ['manage_products', 'manage_inventory', 'record_movements', 'view_all'],
+    permissions: [
+      'manage_products',
+      'manage_inventory',
+      'record_movements',
+      'prepare_data',
+      'view_forecasts',
+      'view_all',
+    ],
   },
   purchasing_officer: {
     label: 'Purchasing Officer',
     badgeClass: 'bg-amber-50 text-amber-800',
-    permissions: ['manage_suppliers', 'view_all'],
+    permissions: ['manage_suppliers', 'view_forecasts', 'view_all'],
   },
   data_import: {
     label: 'Data Import User',
     badgeClass: 'bg-teal-50 text-teal-700',
-    permissions: ['import_sales', 'view_all'],
+    permissions: ['import_sales', 'prepare_data', 'view_forecasts', 'view_all'],
   },
 };
 
+function buildInitialPrepBatches(products, categories, salesRecords) {
+  return INITIAL_PREP_BATCHES.map((batch) => ({
+    ...batch,
+    rows: analyzePrepRows(batch.rawRows, {
+      products,
+      categories,
+      existingSalesRecords: salesRecords,
+    }),
+  }));
+}
+
 export function createInitialState() {
+  const categories = structuredClone(INITIAL_CATEGORIES);
+  const products = structuredClone(INITIAL_PRODUCTS);
+  const salesRecords = structuredClone(INITIAL_SALES_RECORDS);
+  const prepBatches = buildInitialPrepBatches(products, categories, salesRecords);
+
+  const initialForecasts = {};
+  products
+    .filter((p) => p.isActive)
+    .forEach((p) => {
+      const f = generateProductForecast({ product: p, salesRecords, horizonDays: 30 });
+      if (f.supported) {
+        initialForecasts[p.id] = f;
+      }
+    });
+
   return {
     users: structuredClone(INITIAL_USERS),
     revokedTokens: [],
     activeSession: null,
-    categories: structuredClone(INITIAL_CATEGORIES),
-    products: structuredClone(INITIAL_PRODUCTS),
+    categories,
+    products,
     suppliers: structuredClone(INITIAL_SUPPLIERS),
     supplierProducts: structuredClone(INITIAL_SUPPLIER_PRODUCTS),
     stockBalances: structuredClone(INITIAL_STOCK_BALANCES),
     stockMovements: structuredClone(INITIAL_STOCK_MOVEMENTS),
     salesBatches: structuredClone(INITIAL_SALES_BATCHES),
-    salesRecords: structuredClone(INITIAL_SALES_RECORDS),
+    salesRecords,
+    prepBatches,
+    forecastSnapshot: {
+      dataSignature: computeAiDataSignature(salesRecords),
+      horizonDays: 30,
+      generatedAt: new Date().toISOString(),
+      byProductId: initialForecasts,
+    },
+    previousForecastSnapshot: null,
   };
 }
 
@@ -673,7 +726,7 @@ export function updateReservedOrIncoming(state, token, { productId, action, quan
   };
 }
 
-// ---------- Sales Import Confirmation ----------
+// ---------- Sales Import & Data Preparation Pipeline ----------
 
 export function confirmSalesImport(state, token, { fileName, previewRows, skipDuplicates = true }) {
   const actor = assertPermission(state, token, 'import_sales');
@@ -708,6 +761,7 @@ export function confirmSalesImport(state, token, { fileName, previewRows, skipDu
       totalAmount: row.totalAmount,
       orderRef: row.orderRef || '',
       fingerprint: row.fingerprint,
+      aiReady: true,
     });
   }
 
@@ -731,5 +785,186 @@ export function confirmSalesImport(state, token, { fileName, previewRows, skipDu
     },
     batch,
     importedRecords: newRecords,
+  };
+}
+
+export function stageRawSalesForPreparation(state, token, { fileName, rawRows }) {
+  const actor = assertPermission(state, token, 'import_sales');
+  if (!Array.isArray(rawRows) || rawRows.length === 0) {
+    throw new Error('Uploaded file has no rows to stage for preparation.');
+  }
+
+  const nextId = Math.max(0, ...(state.prepBatches || []).map((b) => b.id)) + 1;
+  const analyzedRows = analyzePrepRows(
+    rawRows.map((r, idx) => ({
+      id: nextId * 1000 + idx + 1,
+      rowNumber: idx + 2,
+      saleDate: r.saleDate ?? r.date ?? '',
+      sku: r.sku ?? '',
+      productName: r.productName ?? '',
+      categoryName: r.categoryName ?? '',
+      quantity: r.quantity ?? '',
+      unitPrice: r.unitPrice ?? '',
+      orderRef: r.orderRef ?? '',
+    })),
+    {
+      products: state.products,
+      categories: state.categories,
+      existingSalesRecords: state.salesRecords,
+    }
+  );
+
+  const prepBatch = {
+    id: nextId,
+    fileName,
+    uploadedBy: actor.fullName,
+    createdAt: new Date().toISOString(),
+    status: 'pending_cleaning',
+    rows: analyzedRows,
+  };
+
+  return {
+    state: {
+      ...state,
+      prepBatches: [prepBatch, ...(state.prepBatches || [])],
+    },
+    prepBatch,
+  };
+}
+
+function updatePrepBatchRows(state, batchId, transformFn) {
+  const context = {
+    products: state.products,
+    categories: state.categories,
+    existingSalesRecords: state.salesRecords,
+  };
+  const prepBatches = (state.prepBatches || []).map((batch) => {
+    if (batch.id !== batchId) return batch;
+    return {
+      ...batch,
+      rows: transformFn(batch.rows, context),
+    };
+  });
+  return { ...state, prepBatches };
+}
+
+export function runPrepStandardizeDates(state, token, batchId) {
+  assertPermission(state, token, 'prepare_data');
+  return updatePrepBatchRows(state, batchId, standardizeBatchDates);
+}
+
+export function runPrepStandardizeNames(state, token, batchId) {
+  assertPermission(state, token, 'prepare_data');
+  return updatePrepBatchRows(state, batchId, standardizeBatchNamesAndCategories);
+}
+
+export function editPrepBatchRow(state, token, batchId, rowId, patch) {
+  assertPermission(state, token, 'prepare_data');
+  return updatePrepBatchRows(state, batchId, (rows, ctx) => correctPrepRow(rows, rowId, patch, ctx));
+}
+
+export function resolvePrepDuplicate(state, token, batchId, rowId, action) {
+  assertPermission(state, token, 'prepare_data');
+  return updatePrepBatchRows(state, batchId, (rows, ctx) => resolveDuplicateRow(rows, rowId, action, ctx));
+}
+
+export function resolvePrepAbnormal(state, token, batchId, rowId, action) {
+  assertPermission(state, token, 'prepare_data');
+  return updatePrepBatchRows(state, batchId, (rows, ctx) => resolveAbnormalRow(rows, rowId, action, ctx));
+}
+
+export function approvePrepBatchToAi(state, token, batchId) {
+  const actor = assertPermission(state, token, 'prepare_data');
+  const batch = (state.prepBatches || []).find((b) => b.id === batchId);
+  if (!batch) throw new Error('Preparation batch not found.');
+
+  const approvedRows = batch.rows.filter((r) => r.isApprovedForAi && r.status === 'valid');
+  if (approvedRows.length === 0) {
+    throw new Error('No validated and approved rows are ready for AI processing. Fix flagged issues first.');
+  }
+
+  let nextRecId = Math.max(0, ...state.salesRecords.map((r) => r.id)) + 1;
+  let nextSalesBatchId = Math.max(0, ...state.salesBatches.map((b) => b.id)) + 1;
+
+  const newSalesRecords = approvedRows.map((r) => ({
+    id: nextRecId++,
+    batchId: nextSalesBatchId,
+    saleDate: r.saleDate,
+    sku: r.sku,
+    productName: r.productName,
+    quantity: Number(r.quantity),
+    unitPrice: Number(r.unitPrice),
+    totalAmount: Math.round(Number(r.quantity) * Number(r.unitPrice) * 100) / 100,
+    orderRef: r.orderRef || '',
+    fingerprint: r.fingerprint,
+    aiReady: true,
+  }));
+
+  const salesBatchRecord = {
+    id: nextSalesBatchId,
+    fileName: batch.fileName,
+    uploadedBy: actor.fullName,
+    status: 'ai_ready',
+    totalRows: batch.rows.length,
+    importedRows: newSalesRecords.length,
+    duplicateRows: batch.rows.filter((r) => r.status === 'removed' || r.duplicateType).length,
+    rejectedRows: batch.rows.filter((r) => !r.isApprovedForAi && r.status !== 'removed').length,
+    createdAt: new Date().toISOString(),
+  };
+
+  const remainingUnapproved = batch.rows.filter((r) => !r.isApprovedForAi && r.status !== 'removed').length;
+  const updatedPrepBatches = state.prepBatches.map((b) =>
+    b.id === batchId
+      ? {
+          ...b,
+          status: remainingUnapproved === 0 ? 'approved_ai_ready' : 'partially_approved',
+          approvedAt: new Date().toISOString(),
+          approvedCount: newSalesRecords.length,
+        }
+      : b
+  );
+
+  return {
+    state: {
+      ...state,
+      salesBatches: [salesBatchRecord, ...state.salesBatches],
+      salesRecords: [...newSalesRecords, ...state.salesRecords],
+      prepBatches: updatedPrepBatches,
+    },
+    approvedCount: newSalesRecords.length,
+    skippedCount: remainingUnapproved,
+  };
+}
+
+export function regenerateForecasts(state, token, horizonDays = 30) {
+  assertPermission(state, token, 'view_forecasts');
+  const nextByProduct = {};
+  state.products
+    .filter((p) => p.isActive)
+    .forEach((p) => {
+      const f = generateProductForecast({
+        product: p,
+        salesRecords: state.salesRecords,
+        horizonDays,
+      });
+      if (f.supported) {
+        nextByProduct[p.id] = f;
+      }
+    });
+
+  const nextSnapshot = {
+    dataSignature: computeAiDataSignature(state.salesRecords),
+    horizonDays,
+    generatedAt: new Date().toISOString(),
+    byProductId: nextByProduct,
+  };
+
+  return {
+    state: {
+      ...state,
+      previousForecastSnapshot: state.forecastSnapshot || null,
+      forecastSnapshot: nextSnapshot,
+    },
+    forecastSnapshot: nextSnapshot,
   };
 }
