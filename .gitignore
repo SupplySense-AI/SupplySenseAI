@@ -14,3 +14,16 @@ Thumbs.db
 # Environment files
 .env
 .env.local
+
+# Backend secrets
+backend/.env
+
+# Python cache
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+
+# Local database
+*.db
+*.sqlite
+*.sqlite3
