@@ -1,108 +1,108 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import {
-  ROLE_DEFINITIONS,
-  adminCreateUser,
-  approvePrepBatchToAi,
-  assignUserRole,
-  authenticateUser,
-  confirmSalesImport,
-  createCategory,
-  createInitialState,
-  createProduct,
-  createSupplier,
-  editPrepBatchRow,
-  hasPermission,
-  linkSupplierProduct,
-  logoutSession,
-  recordStockDispatchOrAdjustment,
-  recordStockReceipt,
-  regenerateForecasts,
-  registerUser,
-  removeSupplierProductLink,
-  resolvePrepAbnormal,
-  resolvePrepDuplicate,
-  runPrepStandardizeDates,
-  runPrepStandardizeNames,
-  stageRawSalesForPreparation,
-  updateProduct,
-  updateReservedOrIncoming,
-  updateSupplier,
-  updateUserProfile,
-} from '../services/supplySenseEngine';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { ROLE_DEFINITIONS, hasPermission } from '../services/supplySenseEngine';
 import { computeAiDataSignature } from '../services/demandForecastEngine';
+import { api, getStoredToken, setStoredToken } from '../services/api';
 
-const STORAGE_KEY = 'supplysense_ai_workspace_state_v3';
+const EMPTY_WORKSPACE = {
+  users: [],
+  categories: [],
+  products: [],
+  suppliers: [],
+  supplierProducts: [],
+  stockBalances: [],
+  stockMovements: [],
+  salesBatches: [],
+  salesRecords: [],
+  prepBatches: [],
+  forecastSnapshot: null,
+  previousForecastSnapshot: null,
+  currentAiDataSignature: '',
+};
 
 const AppContext = createContext(null);
 
-function loadPersistedState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw);
-    if (!parsed || !Array.isArray(parsed.users) || !Array.isArray(parsed.products)) {
-      return createInitialState();
-    }
-    parsed.users = parsed.users.map((u) => {
-      if (u.fullName === 'Laiba Tariq') return { ...u, fullName: 'Ms Laiba' };
-      if (u.fullName === 'Ayesha Khan') return { ...u, fullName: 'Iqra Shahzad' };
-      return u;
-    });
-    if (Array.isArray(parsed.stockMovements)) {
-      parsed.stockMovements = parsed.stockMovements.map((m) =>
-        m.performedBy === 'Laiba Tariq'
-          ? { ...m, performedBy: 'Ms Laiba' }
-          : m.performedBy === 'Ayesha Khan'
-            ? { ...m, performedBy: 'Iqra Shahzad' }
-            : m
-      );
-    }
-    if (Array.isArray(parsed.salesBatches)) {
-      parsed.salesBatches = parsed.salesBatches.map((b) =>
-        b.uploadedBy === 'Ayesha Khan' ? { ...b, uploadedBy: 'Iqra Shahzad' } : b
-      );
-    }
-    if (Array.isArray(parsed.prepBatches)) {
-      parsed.prepBatches = parsed.prepBatches.map((b) =>
-        b.uploadedBy === 'Ayesha Khan' ? { ...b, uploadedBy: 'Iqra Shahzad' } : b
-      );
-    }
-    if (!Array.isArray(parsed.prepBatches)) {
-      const fresh = createInitialState();
-      parsed.prepBatches = fresh.prepBatches;
-      parsed.forecastSnapshot = fresh.forecastSnapshot;
-    }
-    return parsed;
-  } catch {
-    return createInitialState();
-  }
-}
-
 export function AppProvider({ children }) {
-  const [state, setState] = useState(loadPersistedState);
+  const [state, setState] = useState(EMPTY_WORKSPACE);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loadingSession, setLoadingSession] = useState(() => Boolean(getStoredToken()));
+  const [syncing, setSyncing] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors
+  const applyBootstrap = useCallback((boot) => {
+    setCurrentUser(boot.currentUser || null);
+    setState({
+      users: boot.users || [],
+      categories: boot.categories || [],
+      products: boot.products || [],
+      suppliers: boot.suppliers || [],
+      supplierProducts: boot.supplierProducts || [],
+      stockBalances: boot.stockBalances || [],
+      stockMovements: boot.stockMovements || [],
+      salesBatches: boot.salesBatches || [],
+      salesRecords: boot.salesRecords || [],
+      prepBatches: boot.prepBatches || [],
+      forecastSnapshot: boot.forecastSnapshot || null,
+      previousForecastSnapshot: boot.previousForecastSnapshot || null,
+      currentAiDataSignature: boot.currentAiDataSignature || '',
+    });
+  }, []);
+
+  const refreshWorkspace = useCallback(async ({ silent = false } = {}) => {
+    if (!getStoredToken()) {
+      setCurrentUser(null);
+      setState(EMPTY_WORKSPACE);
+      setLoadingSession(false);
+      return null;
     }
-  }, [state]);
+    if (!silent) setSyncing(true);
+    try {
+      const boot = await api.bootstrapWorkspace();
+      applyBootstrap(boot);
+      return boot;
+    } catch {
+      if (!getStoredToken()) {
+        setCurrentUser(null);
+        setState(EMPTY_WORKSPACE);
+      }
+      return null;
+    } finally {
+      setSyncing(false);
+      setLoadingSession(false);
+    }
+  }, [applyBootstrap]);
 
-  const currentUser = useMemo(() => {
-    const sess = state.activeSession;
-    if (!sess || state.revokedTokens.includes(sess.token)) return null;
-    const u = state.users.find((item) => item.id === sess.userId);
-    return u && u.isActive ? u : null;
-  }, [state]);
+  // Restore session on page load
+  useEffect(() => {
+    if (getStoredToken()) {
+      refreshWorkspace({ silent: false });
+    } else {
+      setLoadingSession(false);
+    }
+  }, [refreshWorkspace]);
 
-  const token = currentUser ? state.activeSession?.token : null;
-  const can = (permission) => hasPermission(currentUser, permission);
+  // Auto-sync with Railway PostgreSQL when tab regains focus or every 30s while signed in
+  useEffect(() => {
+    if (!currentUser) return undefined;
+
+    const handleFocus = () => {
+      refreshWorkspace({ silent: true });
+    };
+    window.addEventListener('focus', handleFocus);
+    const timer = setInterval(() => {
+      refreshWorkspace({ silent: true });
+    }, 30000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      clearInterval(timer);
+    };
+  }, [currentUser, refreshWorkspace]);
+
+  const can = useCallback((permission) => hasPermission(currentUser, permission), [currentUser]);
 
   const currentAiDataSignature = useMemo(
-    () => computeAiDataSignature(state.salesRecords),
-    [state.salesRecords]
+    () => state.currentAiDataSignature || computeAiDataSignature(state.salesRecords),
+    [state.currentAiDataSignature, state.salesRecords]
   );
 
   const forecastsOutdated = useMemo(
@@ -111,120 +111,170 @@ export function AppProvider({ children }) {
   );
 
   const actions = {
-    login: (email, password) => {
-      const res = authenticateUser(state, email, password);
-      setState(res.state);
+    refreshWorkspace,
+
+    login: async (email, password) => {
+      const res = await api.login(email, password);
+      setStoredToken(res.access_token);
+      await refreshWorkspace({ silent: false });
       return res.user;
     },
-    register: (payload) => {
-      const res = registerUser(state, payload);
-      setState(res.state);
+
+    register: async (payload) => {
+      const res = await api.register(payload);
+      setStoredToken(res.access_token);
+      await refreshWorkspace({ silent: false });
       return res.user;
     },
-    createUserByAdmin: (payload) => {
-      const res = adminCreateUser(state, token, payload);
-      setState(res.state);
-      return res.user;
+
+    logout: async () => {
+      try {
+        if (getStoredToken()) {
+          await api.logout();
+        }
+      } catch {
+        // Always clear local session even if server already expired token
+      } finally {
+        setStoredToken(null);
+        setCurrentUser(null);
+        setState(EMPTY_WORKSPACE);
+      }
     },
-    logout: () => {
-      setState((prev) => logoutSession(prev, prev.activeSession?.token));
+
+    createUserByAdmin: async (payload) => {
+      const created = await api.createUserByAdmin(payload);
+      await refreshWorkspace({ silent: true });
+      return created;
     },
-    updateProfile: (payload) => {
-      const res = updateUserProfile(state, token, payload);
-      setState(res.state);
-      return res.user;
+
+    updateProfile: async (payload) => {
+      const updated = await api.updateProfile(payload);
+      await refreshWorkspace({ silent: true });
+      return updated;
     },
-    assignRole: (targetUserId, newRole, isActive) => {
-      const next = assignUserRole(state, token, targetUserId, newRole, isActive);
-      setState(next);
+
+    assignRole: async (targetUserId, newRole, isActive) => {
+      await api.assignUserRole(targetUserId, newRole, isActive);
+      await refreshWorkspace({ silent: true });
     },
-    addCategory: (payload) => {
-      const res = createCategory(state, token, payload);
-      setState(res.state);
-      return res.category;
+
+    addCategory: async (payload) => {
+      const created = await api.createCategory(payload);
+      await refreshWorkspace({ silent: true });
+      return created;
     },
-    addProduct: (payload) => {
-      const res = createProduct(state, token, payload);
-      setState(res.state);
-      return res.product;
+
+    addProduct: async (payload) => {
+      const created = await api.createProduct(payload);
+      await refreshWorkspace({ silent: true });
+      return created;
     },
-    editProduct: (productId, payload) => {
-      const res = updateProduct(state, token, productId, payload);
-      setState(res.state);
-      return res.product;
+
+    editProduct: async (productId, payload) => {
+      const updated = await api.updateProduct(productId, payload);
+      await refreshWorkspace({ silent: true });
+      return updated;
     },
-    addSupplier: (payload) => {
-      const res = createSupplier(state, token, payload);
-      setState(res.state);
-      return res.supplier;
+
+    addSupplier: async (payload) => {
+      const created = await api.createSupplier(payload);
+      await refreshWorkspace({ silent: true });
+      return created;
     },
-    editSupplier: (supplierId, payload) => {
-      const res = updateSupplier(state, token, supplierId, payload);
-      setState(res.state);
-      return res.supplier;
+
+    editSupplier: async (supplierId, payload) => {
+      const updated = await api.updateSupplier(supplierId, payload);
+      await refreshWorkspace({ silent: true });
+      return updated;
     },
-    saveSupplierProductLink: (payload) => {
-      const res = linkSupplierProduct(state, token, payload);
-      setState(res.state);
-      return res.link;
+
+    saveSupplierProductLink: async (payload) => {
+      const link = await api.linkSupplierProduct(payload);
+      await refreshWorkspace({ silent: true });
+      return link;
     },
-    deleteSupplierProductLink: (linkId) => {
-      const next = removeSupplierProductLink(state, token, linkId);
-      setState(next);
+
+    deleteSupplierProductLink: async (linkId) => {
+      await api.deleteSupplierProductLink(linkId);
+      await refreshWorkspace({ silent: true });
     },
-    recordReceipt: (payload) => {
-      const res = recordStockReceipt(state, token, payload);
-      setState(res.state);
+
+    recordReceipt: async (payload) => {
+      const res = await api.recordReceipt(payload);
+      await refreshWorkspace({ silent: true });
       return res;
     },
-    recordDispatchOrAdjustment: (payload) => {
-      const res = recordStockDispatchOrAdjustment(state, token, payload);
-      setState(res.state);
+
+    recordDispatchOrAdjustment: async (payload) => {
+      const res = await api.recordDispatchOrAdjustment(payload);
+      await refreshWorkspace({ silent: true });
       return res;
     },
-    updateStockAllocation: (payload) => {
-      const res = updateReservedOrIncoming(state, token, payload);
-      setState(res.state);
+
+    updateStockAllocation: async (payload) => {
+      const res = await api.allocateStock(payload);
+      await refreshWorkspace({ silent: true });
       return res;
     },
-    confirmSalesUpload: (payload) => {
-      const res = confirmSalesImport(state, token, payload);
-      setState(res.state);
+
+    previewSalesUpload: async (file) => api.previewSalesFile(file),
+
+    confirmSalesUpload: async (payload) => {
+      const res = await api.confirmSalesImport({
+        fileName: payload.fileName,
+        rows: payload.previewRows,
+        skipDuplicates: payload.skipDuplicates,
+      });
+      await refreshWorkspace({ silent: true });
       return res;
     },
-    stageSalesForPrep: (payload) => {
-      const res = stageRawSalesForPreparation(state, token, payload);
-      setState(res.state);
-      return res.prepBatch;
+
+    stageSalesForPrep: async (payload) => {
+      const prepBatch = await api.stageSalesForPrep(payload);
+      await refreshWorkspace({ silent: true });
+      return prepBatch;
     },
-    standardizePrepDates: (batchId) => {
-      const next = runPrepStandardizeDates(state, token, batchId);
-      setState(next);
+
+    standardizePrepDates: async (batchId) => {
+      await api.standardizePrepDates(batchId);
+      await refreshWorkspace({ silent: true });
     },
-    standardizePrepNames: (batchId) => {
-      const next = runPrepStandardizeNames(state, token, batchId);
-      setState(next);
+
+    standardizePrepNames: async (batchId) => {
+      await api.standardizePrepNames(batchId);
+      await refreshWorkspace({ silent: true });
     },
-    updatePrepRow: (batchId, rowId, patch) => {
-      const next = editPrepBatchRow(state, token, batchId, rowId, patch);
-      setState(next);
+
+    updatePrepRow: async (batchId, rowId, patch) => {
+      await api.updatePrepRow(batchId, rowId, patch);
+      await refreshWorkspace({ silent: true });
     },
-    handlePrepDuplicate: (batchId, rowId, action) => {
-      const next = resolvePrepDuplicate(state, token, batchId, rowId, action);
-      setState(next);
+
+    handlePrepDuplicate: async (batchId, rowId, action) => {
+      await api.resolvePrepDuplicate(batchId, rowId, action);
+      await refreshWorkspace({ silent: true });
     },
-    handlePrepAbnormal: (batchId, rowId, action) => {
-      const next = resolvePrepAbnormal(state, token, batchId, rowId, action);
-      setState(next);
+
+    handlePrepAbnormal: async (batchId, rowId, action) => {
+      await api.resolvePrepAbnormal(batchId, rowId, action);
+      await refreshWorkspace({ silent: true });
     },
-    approveBatchForAi: (batchId) => {
-      const res = approvePrepBatchToAi(state, token, batchId);
-      setState(res.state);
+
+    approveBatchForAi: async (batchId) => {
+      const res = await api.approveBatchForAi(batchId);
+      await refreshWorkspace({ silent: true });
       return res;
     },
-    refreshForecasts: (horizonDays = 30) => {
-      const res = regenerateForecasts(state, token, horizonDays);
-      setState(res.state);
+
+    fetchProductForecast: async (productId, horizonDays = 30) =>
+      api.getProductForecast(productId, horizonDays),
+
+    fetchForecastComparison: async (productIds, horizonDays = 30) =>
+      api.compareForecasts(productIds, horizonDays),
+
+    refreshForecasts: async (horizonDays = 30) => {
+      const res = await api.regenerateForecasts(horizonDays);
+      await refreshWorkspace({ silent: true });
       return res.forecastSnapshot;
     },
   };
@@ -234,6 +284,8 @@ export function AppProvider({ children }) {
       value={{
         state,
         currentUser,
+        loadingSession,
+        syncing,
         roleMeta: currentUser ? ROLE_DEFINITIONS[currentUser.role] : null,
         can,
         globalSearch,

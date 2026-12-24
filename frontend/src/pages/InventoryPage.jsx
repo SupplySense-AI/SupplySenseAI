@@ -50,11 +50,11 @@ export function InventoryPage() {
     setFeedback({ type: '', text: '' });
   };
 
-  const handleSaveAlloc = (e) => {
+  const handleSaveAlloc = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
     try {
-      updateStockAllocation({
+      await updateStockAllocation({
         productId: allocModal.row.productId,
         action: allocForm.action,
         quantity: parseInt(allocForm.quantity, 10),

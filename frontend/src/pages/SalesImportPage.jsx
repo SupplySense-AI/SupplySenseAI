@@ -20,7 +20,7 @@ import {
 } from '../services/salesImportParser';
 
 export function SalesImportPage({ onNavigate }) {
-  const { state, can, confirmSalesUpload, stageSalesForPrep } = useApp();
+  const { state, can, previewSalesUpload, confirmSalesUpload, stageSalesForPrep } = useApp();
   const canImport = can('import_sales');
 
   const [dragOver, setDragOver] = useState(false);
@@ -29,28 +29,6 @@ export function SalesImportPage({ onNavigate }) {
   const [previewState, setPreviewState] = useState(null);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [banner, setBanner] = useState({ type: '', text: '' });
-
-  const processParsedDataset = (fileName, headers, rows) => {
-    const colCheck = validateRequiredColumns(headers);
-    if (!colCheck.valid) {
-      setColumnError({
-        fileName,
-        missing: colCheck.missingColumns,
-        found: colCheck.foundHeaders,
-      });
-      setPreviewState(null);
-      return;
-    }
-
-    const { previewRows, summary } = buildSalesPreview(
-      rows,
-      colCheck.resolvedColumns,
-      state.salesRecords,
-      state.products
-    );
-    setColumnError(null);
-    setPreviewState({ fileName, previewRows, summary, rawRows: rows, resolvedColumns: colCheck.resolvedColumns });
-  };
 
   const handleFile = async (file) => {
     if (!file) return;
@@ -66,17 +44,38 @@ export function SalesImportPage({ onNavigate }) {
     }
 
     try {
-      let parsed;
-      if (fmt.extension === '.csv') {
-        const text = await file.text();
-        parsed = parseCsvText(text);
-      } else {
-        const buf = await file.arrayBuffer();
-        parsed = parseSpreadsheetBuffer(buf);
+      // Parse raw rows locally too so "Send to Data Preparation" has raw columns available
+      let rawParsed = { headers: [], rows: [], resolvedColumns: {} };
+      try {
+        rawParsed =
+          fmt.extension === '.csv'
+            ? parseCsvText(await file.text())
+            : parseSpreadsheetBuffer(await file.arrayBuffer());
+        const cc = validateRequiredColumns(rawParsed.headers);
+        rawParsed.resolvedColumns = cc.resolvedColumns;
+      } catch {
+        // Backend preview handles authoritative parsing & errors
       }
-      processParsedDataset(file.name, parsed.headers, parsed.rows);
+
+      const backendPreview = await previewSalesUpload(file);
+      setColumnError(null);
+      setPreviewState({
+        fileName: backendPreview.fileName || file.name,
+        previewRows: backendPreview.previewRows,
+        summary: backendPreview.summary,
+        rawRows: rawParsed.rows,
+        resolvedColumns: rawParsed.resolvedColumns,
+      });
     } catch (err) {
-      setFileError(`Could not parse "${file.name}": ${err.message}`);
+      if (err.detail && Array.isArray(err.detail.missingColumns)) {
+        setColumnError({
+          fileName: file.name,
+          missing: err.detail.missingColumns,
+          found: err.detail.foundHeaders || [],
+        });
+      } else {
+        setFileError(err.message);
+      }
       setPreviewState(null);
     }
   };
@@ -92,10 +91,10 @@ export function SalesImportPage({ onNavigate }) {
     URL.revokeObjectURL(url);
   };
 
-  const handleConfirmImport = () => {
+  const handleConfirmImport = async () => {
     if (!previewState) return;
     try {
-      const res = confirmSalesUpload({
+      const res = await confirmSalesUpload({
         fileName: previewState.fileName,
         previewRows: previewState.previewRows,
         skipDuplicates,
@@ -312,20 +311,35 @@ export function SalesImportPage({ onNavigate }) {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const cols = previewState.resolvedColumns;
-                  const rawRows = previewState.rawRows.map((r) => ({
-                    saleDate: r[cols.date],
-                    sku: r[cols.sku],
-                    productName: cols.product_name ? r[cols.product_name] : '',
-                    categoryName: r.category || r.Category || '',
-                    quantity: r[cols.quantity],
-                    unitPrice: r[cols.unit_price],
-                    orderRef: cols.order_ref ? r[cols.order_ref] : '',
-                  }));
-                  stageSalesForPrep({ fileName: previewState.fileName, rawRows });
-                  setPreviewState(null);
-                  if (onNavigate) onNavigate('data-prep');
+                onClick={async () => {
+                  try {
+                    const cols = previewState.resolvedColumns || {};
+                    const rawRows =
+                      previewState.rawRows && previewState.rawRows.length > 0
+                        ? previewState.rawRows.map((r) => ({
+                            saleDate: r[cols.date] ?? '',
+                            sku: r[cols.sku] ?? '',
+                            productName: cols.product_name ? r[cols.product_name] : '',
+                            categoryName: r.category || r.Category || '',
+                            quantity: r[cols.quantity] ?? '',
+                            unitPrice: r[cols.unit_price] ?? '',
+                            orderRef: cols.order_ref ? r[cols.order_ref] : '',
+                          }))
+                        : previewState.previewRows.map((r) => ({
+                            saleDate: r.saleDate,
+                            sku: r.sku,
+                            productName: r.productName,
+                            categoryName: '',
+                            quantity: r.quantity ?? '',
+                            unitPrice: r.unitPrice ?? '',
+                            orderRef: r.orderRef || '',
+                          }));
+                    await stageSalesForPrep({ fileName: previewState.fileName, rawRows });
+                    setPreviewState(null);
+                    if (onNavigate) onNavigate('data-prep');
+                  } catch (err) {
+                    setBanner({ type: 'error', text: err.message });
+                  }
                 }}
                 className="rounded-xl border border-[#009966] bg-[#E6F7F1] px-4 py-2 text-xs font-semibold text-[#007F55] hover:bg-[#D1FAE5] cursor-pointer"
               >

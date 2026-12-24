@@ -92,9 +92,13 @@ export function DemandForecastingPage({ onNavigate }) {
 
   const previousForSelected = state.previousForecastSnapshot?.byProductId?.[selectedProduct?.id];
 
-  const handleRegenerateAll = () => {
-    refreshForecasts(horizonDays);
-    setUpdateMessage(`Demand forecasts regenerated using the latest ${state.salesRecords.filter((r) => r.aiReady !== false).length} approved sales records.`);
+  const handleRegenerateAll = async () => {
+    try {
+      await refreshForecasts(horizonDays);
+      setUpdateMessage(`Demand forecasts regenerated using the latest ${state.salesRecords.filter((r) => r.aiReady !== false).length} approved sales records.`);
+    } catch (err) {
+      setUpdateMessage(err.message);
+    }
   };
 
   const handleExportCsv = () => {

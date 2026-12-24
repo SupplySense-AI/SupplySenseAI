@@ -64,13 +64,13 @@ export function StockMovementsPage() {
     setModalMode(mode);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
     try {
       const qty = parseInt(form.quantity, 10);
       if (modalMode === 'receipt') {
-        const res = recordReceipt({
+        const res = await recordReceipt({
           productId: Number(form.productId),
           quantity: qty,
           reference: form.reference,
@@ -83,7 +83,7 @@ export function StockMovementsPage() {
         });
       } else {
         const delta = modalMode === 'dispatch' ? -Math.abs(qty) : form.direction === 'decrease' ? -Math.abs(qty) : Math.abs(qty);
-        const res = recordDispatchOrAdjustment({
+        const res = await recordDispatchOrAdjustment({
           productId: Number(form.productId),
           type: modalMode,
           quantityDelta: delta,

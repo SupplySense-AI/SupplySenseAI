@@ -94,15 +94,19 @@ export function SuppliersPage() {
     setSupplierModalOpen(true);
   };
 
-  const handleSaveSupplier = (e) => {
+  const handleSaveSupplier = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
     try {
+      const payload = {
+        ...supForm,
+        onTimeRate: Number(supForm.onTimeRate),
+      };
       if (editingSupplier) {
-        editSupplier(editingSupplier.id, supForm);
+        await editSupplier(editingSupplier.id, payload);
         setFeedback({ type: 'success', text: `Updated supplier "${supForm.name}".` });
       } else {
-        addSupplier(supForm);
+        await addSupplier(payload);
         setFeedback({ type: 'success', text: `Created supplier "${supForm.name}".` });
       }
       setSupplierModalOpen(false);
@@ -111,9 +115,9 @@ export function SuppliersPage() {
     }
   };
 
-  const toggleActive = (supplier) => {
+  const toggleActive = async (supplier) => {
     try {
-      editSupplier(supplier.id, { isActive: !supplier.isActive });
+      await editSupplier(supplier.id, { isActive: !supplier.isActive });
       setFeedback({
         type: 'success',
         text: `Supplier "${supplier.name}" ${supplier.isActive ? 'deactivated' : 'reactivated'}.`,
@@ -123,11 +127,11 @@ export function SuppliersPage() {
     }
   };
 
-  const handleSaveLink = (e) => {
+  const handleSaveLink = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
     try {
-      saveSupplierProductLink({
+      await saveSupplierProductLink({
         productId: Number(linkForm.productId),
         supplierId: Number(linkForm.supplierId),
         unitCost: Number(linkForm.unitCost),
@@ -388,7 +392,14 @@ export function SuppliersPage() {
                         <td className="px-5 py-3.5 text-right">
                           <button
                             type="button"
-                            onClick={() => deleteSupplierProductLink(l.id)}
+                            onClick={async () => {
+                              try {
+                                await deleteSupplierProductLink(l.id);
+                                setFeedback({ type: 'success', text: 'Supplier-product link removed.' });
+                              } catch (err) {
+                                setFeedback({ type: 'error', text: err.message });
+                              }
+                            }}
                             className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
                           >
                             <Trash2 className="h-3 w-3" /> Unlink

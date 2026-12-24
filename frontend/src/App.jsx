@@ -14,9 +14,24 @@ import { StockMovementsPage } from './pages/StockMovementsPage';
 import { SuppliersPage } from './pages/SuppliersPage';
 
 function WorkspaceShell() {
-  const { currentUser } = useApp();
+  const { currentUser, loadingSession, refreshWorkspace } = useApp();
   const [activePage, setActivePage] = useState('dashboard');
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleNavigate = (page) => {
+    setActivePage(page);
+    refreshWorkspace({ silent: true });
+  };
+
+  if (loadingSession) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF9F4] text-[#0D1633]">
+        <div className="rounded-2xl border border-[#EAE8DF] bg-white px-6 py-4 text-sm font-semibold shadow-xs">
+          Connecting to SupplySense AI workspace...
+        </div>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return <LoginPage />;
@@ -25,7 +40,7 @@ function WorkspaceShell() {
   const renderPage = () => {
     switch (activePage) {
       case 'dashboard':
-        return <DashboardPage onNavigate={setActivePage} />;
+        return <DashboardPage onNavigate={handleNavigate} />;
       case 'inventory':
         return <InventoryPage />;
       case 'products':
@@ -33,17 +48,17 @@ function WorkspaceShell() {
       case 'movements':
         return <StockMovementsPage />;
       case 'forecasting':
-        return <DemandForecastingPage onNavigate={setActivePage} />;
+        return <DemandForecastingPage onNavigate={handleNavigate} />;
       case 'suppliers':
         return <SuppliersPage />;
       case 'sales-import':
-        return <SalesImportPage onNavigate={setActivePage} />;
+        return <SalesImportPage onNavigate={handleNavigate} />;
       case 'data-prep':
-        return <SalesDataPrepPage onNavigate={setActivePage} />;
+        return <SalesDataPrepPage onNavigate={handleNavigate} />;
       case 'settings':
         return <SettingsPage />;
       default:
-        return <DashboardPage onNavigate={setActivePage} />;
+        return <DashboardPage onNavigate={handleNavigate} />;
     }
   };
 
@@ -51,13 +66,13 @@ function WorkspaceShell() {
     <div className="flex min-h-screen bg-[#FAF9F4] text-[#0D1633]">
       <Sidebar
         activePage={activePage}
-        onNavigate={setActivePage}
+        onNavigate={handleNavigate}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header onOpenMobileMenu={() => setMobileOpen(true)} onNavigate={setActivePage} />
+        <Header onOpenMobileMenu={() => setMobileOpen(true)} onNavigate={handleNavigate} />
         <main className="flex-1 p-4 sm:p-7 max-w-[1440px] w-full mx-auto">{renderPage()}</main>
       </div>
     </div>

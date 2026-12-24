@@ -107,7 +107,7 @@ export function SalesDataPrepPage({ onNavigate }) {
         unitPrice: r[cols.unit_price],
         orderRef: cols.order_ref ? r[cols.order_ref] : '',
       }));
-      const created = stageSalesForPrep({ fileName: file.name, rawRows });
+      const created = await stageSalesForPrep({ fileName: file.name, rawRows });
       setSelectedBatchId(created.id);
       setBanner({
         type: 'success',
@@ -131,11 +131,11 @@ export function SalesDataPrepPage({ onNavigate }) {
     });
   };
 
-  const handleSaveRowEdit = (e) => {
+  const handleSaveRowEdit = async (e) => {
     e.preventDefault();
     if (!activeBatch || !editingRow) return;
     try {
-      updatePrepRow(activeBatch.id, editingRow.id, {
+      await updatePrepRow(activeBatch.id, editingRow.id, {
         saleDate: editForm.saleDate,
         sku: editForm.sku,
         productName: editForm.productName,
@@ -154,10 +154,10 @@ export function SalesDataPrepPage({ onNavigate }) {
     }
   };
 
-  const handleApproveAiReady = () => {
+  const handleApproveAiReady = async () => {
     if (!activeBatch) return;
     try {
-      const res = approveBatchForAi(activeBatch.id);
+      const res = await approveBatchForAi(activeBatch.id);
       setBanner({
         type: 'success',
         text: `Approved ${res.approvedCount} validated record(s) for AI Demand Forecasting${
@@ -370,9 +370,13 @@ export function SalesDataPrepPage({ onNavigate }) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  standardizePrepDates(activeBatch.id);
-                  setBanner({ type: 'success', text: 'Standardized supported date formats to YYYY-MM-DD.' });
+                onClick={async () => {
+                  try {
+                    await standardizePrepDates(activeBatch.id);
+                    setBanner({ type: 'success', text: 'Standardized supported date formats to YYYY-MM-DD.' });
+                  } catch (err) {
+                    setBanner({ type: 'error', text: err.message });
+                  }
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAE8DF] bg-[#FAF9F4] px-3.5 py-2 text-xs font-semibold text-[#0D1633] hover:bg-[#E6F7F1] cursor-pointer"
               >
@@ -380,9 +384,13 @@ export function SalesDataPrepPage({ onNavigate }) {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  standardizePrepNames(activeBatch.id);
-                  setBanner({ type: 'success', text: 'Standardized inconsistent product names and categories.' });
+                onClick={async () => {
+                  try {
+                    await standardizePrepNames(activeBatch.id);
+                    setBanner({ type: 'success', text: 'Standardized inconsistent product names and categories.' });
+                  } catch (err) {
+                    setBanner({ type: 'error', text: err.message });
+                  }
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAE8DF] bg-[#FAF9F4] px-3.5 py-2 text-xs font-semibold text-[#0D1633] hover:bg-[#E6F7F1] cursor-pointer"
               >
@@ -476,9 +484,13 @@ export function SalesDataPrepPage({ onNavigate }) {
                         {row.skuUnmapped && canPrepare && row.status !== 'removed' ? (
                           <select
                             value=""
-                            onChange={(e) => {
+                            onChange={async (e) => {
                               if (e.target.value) {
-                                updatePrepRow(activeBatch.id, row.id, { sku: e.target.value });
+                                try {
+                                  await updatePrepRow(activeBatch.id, row.id, { sku: e.target.value });
+                                } catch (err) {
+                                  setBanner({ type: 'error', text: err.message });
+                                }
                               }
                             }}
                             className="rounded-lg border border-amber-300 bg-[#FEF3C7]/60 px-2 py-1 text-[11px] font-semibold text-[#92400E] focus:outline-none"
@@ -582,7 +594,13 @@ export function SalesDataPrepPage({ onNavigate }) {
                           {row.status === 'duplicate' && (
                             <button
                               type="button"
-                              onClick={() => handlePrepDuplicate(activeBatch.id, row.id, 'removed')}
+                              onClick={async () => {
+                                try {
+                                  await handlePrepDuplicate(activeBatch.id, row.id, 'removed');
+                                } catch (err) {
+                                  setBanner({ type: 'error', text: err.message });
+                                }
+                              }}
                               className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
                             >
                               <Trash2 className="h-3 w-3" /> Remove
@@ -592,7 +610,13 @@ export function SalesDataPrepPage({ onNavigate }) {
                           {row.status === 'abnormal' && (
                             <button
                               type="button"
-                              onClick={() => handlePrepAbnormal(activeBatch.id, row.id, 'approved')}
+                              onClick={async () => {
+                                try {
+                                  await handlePrepAbnormal(activeBatch.id, row.id, 'approved');
+                                } catch (err) {
+                                  setBanner({ type: 'error', text: err.message });
+                                }
+                              }}
                               className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-[#FEF3C7] px-2.5 py-1 text-[11px] font-semibold text-[#92400E] hover:bg-amber-200 cursor-pointer"
                             >
                               <AlertTriangle className="h-3 w-3" /> Approve Spike

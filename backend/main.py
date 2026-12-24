@@ -42,8 +42,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
-origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+DEFAULT_ORIGINS = [
+    "https://supplysenseai.supplysenseai4.workers.dev",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+raw_origins = os.getenv("CORS_ORIGINS") or os.getenv("ORIGIN_CORS") or ""
+env_origins = [o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip()]
+origins = list(dict.fromkeys([*DEFAULT_ORIGINS, *env_origins]))
 
 app.add_middleware(
     CORSMiddleware,

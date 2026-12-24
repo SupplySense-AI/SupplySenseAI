@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Shield, UserCheck, UserPlus } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { StatCard } from '../components/StatCard';
@@ -26,37 +26,52 @@ export function SettingsPage() {
     department: currentUser?.department || '',
     newPassword: '',
   });
+
+  useEffect(() => {
+    if (currentUser) {
+      setProfileForm((prev) => ({
+        ...prev,
+        fullName: currentUser.fullName || '',
+        companyName: currentUser.companyName || '',
+        phone: currentUser.phone || '',
+        department: currentUser.department || '',
+      }));
+    }
+  }, [currentUser]);
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [newUserForm, setNewUserForm] = useState(EMPTY_NEW_USER);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
     try {
-      updateProfile(profileForm);
+      await updateProfile({
+        ...profileForm,
+        newPassword: profileForm.newPassword || null,
+      });
       setProfileForm((p) => ({ ...p, newPassword: '' }));
-      setFeedback({ type: 'success', text: 'Your account profile details were saved successfully.' });
+      setFeedback({ type: 'success', text: 'Your account profile details were saved to PostgreSQL.' });
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
     }
   };
 
-  const handleRoleChange = (userId, nextRole, nextActive) => {
+  const handleRoleChange = async (userId, nextRole, nextActive) => {
     setFeedback({ type: '', text: '' });
     try {
-      assignRole(userId, nextRole, nextActive);
+      await assignRole(userId, nextRole, nextActive);
       setFeedback({ type: 'success', text: 'User role & permissions updated.' });
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
     }
   };
 
-  const handleCreateUser = (e) => {
+  const handleCreateUser = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
     try {
-      const created = createUserByAdmin(newUserForm);
+      const created = await createUserByAdmin(newUserForm);
       setUserModalOpen(false);
       setNewUserForm(EMPTY_NEW_USER);
       setFeedback({

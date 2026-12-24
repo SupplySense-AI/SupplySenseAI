@@ -72,7 +72,7 @@ export function ProductsPage() {
     setProductModalOpen(true);
   };
 
-  const handleSaveProduct = (e) => {
+  const handleSaveProduct = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
     try {
@@ -84,10 +84,10 @@ export function ProductsPage() {
         reorderPoint: parseInt(form.reorderPoint, 10),
       };
       if (editingProduct) {
-        editProduct(editingProduct.id, payload);
+        await editProduct(editingProduct.id, payload);
         setFeedback({ type: 'success', text: `Updated product "${payload.name}" (${payload.sku}).` });
       } else {
-        addProduct(payload);
+        await addProduct(payload);
         setFeedback({ type: 'success', text: `Added new product "${payload.name}" (${payload.sku}).` });
       }
       setProductModalOpen(false);
@@ -96,11 +96,11 @@ export function ProductsPage() {
     }
   };
 
-  const handleCreateCategory = (e) => {
+  const handleCreateCategory = async (e) => {
     e.preventDefault();
     setFeedback({ type: '', text: '' });
     try {
-      const created = addCategory(catForm);
+      const created = await addCategory(catForm);
       setCatForm({ name: '', description: '' });
       setCategoryModalOpen(false);
       setFeedback({ type: 'success', text: `Created category "${created.name}".` });

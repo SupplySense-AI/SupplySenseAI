@@ -13,14 +13,16 @@ export function LoginPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setSubmitting(true);
     try {
       if (mode === 'login') {
-        login(email, password);
+        await login(email, password);
       } else {
         if (!agreeTerms) {
           setError('Please agree to the workspace Terms & Conditions.');
@@ -30,10 +32,12 @@ export function LoginPage() {
           setError('Passwords do not match.');
           return;
         }
-        register({ fullName, companyName, email, password });
+        await register({ fullName, companyName, email, password });
       }
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -155,9 +159,10 @@ export function LoginPage() {
 
             <button
               type="submit"
-              className="mt-2 w-full rounded-full bg-[#009966] py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#007F55] active:scale-[0.99] transition-all cursor-pointer"
+              disabled={submitting}
+              className="mt-2 w-full rounded-full bg-[#009966] py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#007F55] disabled:opacity-60 active:scale-[0.99] transition-all cursor-pointer"
             >
-              {mode === 'login' ? 'Login' : 'Create Account'}
+              {submitting ? 'Signing in...' : mode === 'login' ? 'Login' : 'Create Account'}
             </button>
           </form>
 
