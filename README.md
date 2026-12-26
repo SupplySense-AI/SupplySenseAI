@@ -12,6 +12,7 @@ A real-time React.js + Vite + Tailwind CSS web application for inventory managem
 5. [Implemented Features & Sprint Updates](#5-implemented-features--sprint-updates)
 
 ---
+test 
 
 ## 1. System Credentials (All Roles)
 
@@ -129,4 +130,6 @@ Inside the `frontend` directory in VS Code terminal:
   - **Compare Products** mode for side-by-side demand, daily velocity, projected revenue, growth %, and confidence comparison across multiple SKUs.
   - **AI Forecast Explanation** panel detailing weighted feature contributions (`Baseline Historical Demand`, `Recent Velocity Shift`, `Trend Trajectory`, `Weekday Seasonality`) and uncertainty levels.
   - **Automatic Forecast Update Detection**: Monitors approved sales records and prompts to **Update Forecasts (New Data)** whenever new cleaned sales data arrives, displaying previous vs updated unit deltas and CSV export.
-Noor + Laiba + Iqra
+
+
+Iqra+Noor+Laiba
