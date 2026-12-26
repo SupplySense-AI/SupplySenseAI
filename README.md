@@ -131,4 +131,4 @@ Inside the `frontend` directory in VS Code terminal:
   - **Automatic Forecast Update Detection**: Monitors approved sales records and prompts to **Update Forecasts (New Data)** whenever new cleaned sales data arrives, displaying previous vs updated unit deltas and CSV export.
 
 
-Iqra+Noor
+Iqra+Noor+Laiba
